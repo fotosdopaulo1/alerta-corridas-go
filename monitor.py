@@ -1,6 +1,7 @@
 import json
 import os
 import re
+import unicodedata
 import urllib.parse
 import urllib.request
 from html import unescape
@@ -27,6 +28,31 @@ PALAVRAS_IGNORADAS = [
     "twitter", "linkedin", "javascript:", "mailto:", "tel:"
 ]
 
+SIGLAS_GOIAS = ["goias", "/go", "-go", " go ", "(go)", " go-", " go/"]
+
+
+def normalizar(texto):
+    # Remove acentos e deixa tudo minúsculo para facilitar a comparação
+    sem_acento = "".join(
+        c for c in unicodedata.normalize("NFD", texto)
+        if unicodedata.category(c) != "Mn"
+    )
+    return sem_acento.lower()
+
+
+def carregar_municipios_goias():
+    # Busca automaticamente os 246 municípios de Goiás na API oficial do IBGE
+    url = "https://servicodados.ibge.gov.br/api/v1/localidades/estados/GO/municipios"
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    try:
+        with urllib.request.urlopen(req, timeout=20) as resp:
+            dados = json.loads(resp.read().decode("utf-8"))
+        # Normaliza e ignora nomes muito curtos ou genéricos se necessário
+        return [normalizar(m["nome"]) for m in dados if len(m["nome"]) >= 4]
+    except Exception as erro:
+        print(f"Aviso: não foi possível carregar API do IBGE ({erro}). Usando lista básica.")
+        return ["goiania", "anapolis", "aparecida de goiania", "caldas novas", "rio verde", "firminopolis", "aloandia"]
+
 
 def enviar_telegram(mensagem):
     url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
@@ -50,10 +76,20 @@ def salvar_vistos(vistos):
         json.dump(sorted(vistos), f, ensure_ascii=False, indent=2)
 
 
-def buscar_links_corridas(url_base):
-    req = urllib.request.Request(
-        url_base, headers={"User-Agent": "Mozilla/5.0"}
-    )
+def eh_de_goias(nome_site, texto_normalizado, municipios_go):
+    if nome_site == "Corrida 360 GO":
+        return True
+    if any(sigla in texto_normalizado for sigla in SIGLAS_GOIAS):
+        return True
+    # Verifica se algum dos 246 municípios aparece como palavra inteira
+    for cidade in municipios_go:
+        if re.search(rf"\b{re.escape(cidade)}\b", texto_normalizado):
+            return True
+    return False
+
+
+def buscar_links_corridas(nome_site, url_base, municipios_go):
+    req = urllib.request.Request(url_base, headers={"User-Agent": "Mozilla/5.0"})
     with urllib.request.urlopen(req, timeout=25) as resp:
         html = resp.read().decode("utf-8", errors="ignore")
 
@@ -64,31 +100,31 @@ def buscar_links_corridas(url_base):
         texto = re.sub(r"\s+", " ", unescape(texto)).strip()
         href_limpo = urllib.parse.urljoin(url_base, href)
 
-        # Remove o domínio para não confundir "brasilcorrida" com nome de corrida
         parsed = urllib.parse.urlparse(href_limpo)
         caminho = (parsed.path + " " + parsed.fragment + " " + parsed.query).lower()
-        texto_lower = texto.lower()
-        tudo = caminho + " " + texto_lower
+        tudo = f" {caminho} {texto.lower()} "
+        tudo_norm = normalizar(tudo)
 
         if len(texto) < 8:
             continue
         if any(p in tudo for p in PALAVRAS_IGNORADAS):
             continue
 
-        termos_evento = ["evento", "corrida", "maratona", "run", "meia", "km", "trail", "prova", "etapa"]
-        if any(t in tudo for t in termos_evento):
+        termos_evento = ["evento", "corrida", "maratona", "run", "meia", "km", "trail", "prova", "etapa", "treinao"]
+        if any(t in tudo_norm for t in termos_evento) and eh_de_goias(nome_site, tudo_norm, municipios_go):
             encontrados[href_limpo] = texto[:120]
     return encontrados
 
 
 def main():
+    municipios_go = carregar_municipios_goias()
     vistos = carregar_vistos()
     primeira_execucao = len(vistos) == 0
     novos = []
 
     for nome_site, url in PAGINAS:
         try:
-            itens = buscar_links_corridas(url)
+            itens = buscar_links_corridas(nome_site, url, municipios_go)
             for link, titulo in itens.items():
                 if link not in vistos:
                     vistos.add(link)
@@ -100,10 +136,10 @@ def main():
     salvar_vistos(vistos)
 
     if primeira_execucao:
-        enviar_telegram("Alerta de Corridas GO ativado! A partir de agora vou avisar aqui quando surgir novidade.")
+        enviar_telegram("Alerta de Corridas GO ativado com todos os 246 municípios de Goiás!")
     elif novos:
         for site, titulo, link in novos[:15]:
-            msg = f"Nova corrida encontrada ({site})!\n\n{titulo}\n{link}"
+            msg = f"Nova corrida em Goiás ({site})!\n\n{titulo}\n{link}"
             enviar_telegram(msg)
 
 
