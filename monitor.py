@@ -12,6 +12,10 @@ ARQUIVO_VISTOS = "vistos.json"
 PAGINAS = [
     ("SportTimer", "https://www.sporttimer.com.br/"),
     ("Corrida 360 GO", "https://corrida360.com.br/corridas/go"),
+    ("OXYS Crono", "https://www.oxyscrono.com.br/"),
+    ("Ticket Sports", "https://www.ticketsports.com.br/"),
+    ("Brasil Corrida", "https://brasilcorrida.com.br/"),
+    ("Central da Corrida", "https://centraldacorrida.com.br/"),
 ]
 
 
