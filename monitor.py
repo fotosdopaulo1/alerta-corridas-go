@@ -18,6 +18,15 @@ PAGINAS = [
     ("Central da Corrida", "https://centraldacorrida.com.br/"),
 ]
 
+PALAVRAS_IGNORADAS = [
+    "login", "cadastro", "cadastre", "senha", "orcamento", "orçamento",
+    "termos", "termo", "politica", "política", "privacidade", "servicos",
+    "serviços", "quem somos", "contato", "sobre", "regulamento", "faq",
+    "ajuda", "admin", "{{", "}}", "novo", "painel", "minhas", "dados",
+    "comprovante", "cookies", "whatsapp", "instagram", "facebook", "youtube",
+    "twitter", "linkedin", "javascript:", "mailto:", "tel:"
+]
+
 
 def enviar_telegram(mensagem):
     url = f"https://api.telegram.org/bot{TOKEN}/sendMessage"
@@ -55,8 +64,19 @@ def buscar_links_corridas(url_base):
         texto = re.sub(r"\s+", " ", unescape(texto)).strip()
         href_limpo = urllib.parse.urljoin(url_base, href)
 
-        termos = ["corrida", "maratona", "run", "evento", "meia", "km", "trail"]
-        if len(texto) >= 6 and any(t in (href_limpo + " " + texto).lower() for t in termos):
+        # Remove o domínio para não confundir "brasilcorrida" com nome de corrida
+        parsed = urllib.parse.urlparse(href_limpo)
+        caminho = (parsed.path + " " + parsed.fragment + " " + parsed.query).lower()
+        texto_lower = texto.lower()
+        tudo = caminho + " " + texto_lower
+
+        if len(texto) < 8:
+            continue
+        if any(p in tudo for p in PALAVRAS_IGNORADAS):
+            continue
+
+        termos_evento = ["evento", "corrida", "maratona", "run", "meia", "km", "trail", "prova", "etapa"]
+        if any(t in tudo for t in termos_evento):
             encontrados[href_limpo] = texto[:120]
     return encontrados
 
